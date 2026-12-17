@@ -127,17 +127,21 @@ class twilioSMS(Generic, Reconfigurable):
                     start_time = datetime.now(pytz.utc)
                     messages = self.twilio_client.messages.list(**message_params)
                     for record in messages:
-                        sent =  ""
-                        if record.date_sent:
+                        # Twilio leaves date_sent empty until a message is sent, and on
+                        # failed messages. An unsent message is stored by a later poll
+                        # once its date_sent falls in that poll's window.
+                        if not record.date_sent:
+                            continue
+                        try:
                             sent = record.date_sent.strftime("%d/%m/%Y %H:%M:%S")
-
-                        message = {'body': record.body, 'to': record.to, 'from': record.from_, 'sent': sent }
-
-                        format_time = datetime.strptime(message['sent'], '%d/%m/%Y %H:%M:%S')
-                        await self.app_client.data_client.tabular_data_capture_upload(tabular_data=[{"readings": message}], part_id=self.part_id, 
-                                                                                component_type="rdk:component:sensor", component_name=self.name,
-                                                                                method_name="Readings", tags=["sms_message"],
-                                                                                data_request_times=[(format_time, format_time)])
+                            message = {'body': record.body, 'to': record.to, 'from': record.from_, 'sent': sent }
+                            await self.app_client.data_client.tabular_data_capture_upload(tabular_data=[{"readings": message}], part_id=self.part_id,
+                                                                                    component_type="rdk:component:sensor", component_name=self.name,
+                                                                                    method_name="Readings", tags=["sms_message"],
+                                                                                    data_request_times=[(record.date_sent, record.date_sent)])
+                        except Exception as e:
+                            # One failed upload must not drop the rest of the batch.
+                            self.logger.error(f'Error storing SMS message {record.sid}: {e}')
                 except Exception as e:
                     self.logger.error(f'Error in log check loop: {e}')
                 await asyncio.sleep(2)
