@@ -1,6 +1,6 @@
 # twilio-sms Viam modular resource
 
-This module implements the [RDK generic API](https://github.com/rdk/generic-api) in a mcvella:messaging:twilio-sms service model.
+This module implements the [RDK generic API](https://github.com/rdk/generic-api) in a viam-soleng:messaging:twilio-sms service model.
 With this model, you can:
 
 - Send SMS and MMS (media) text messages via a [Twilio](https://www.twilio.com/) phone number.
@@ -13,7 +13,7 @@ In order to send media (MMS), you must also set up a [Twilio service](https://co
 
 ## Build and run
 
-To use this module, follow the instructions to [add a module from the Viam Registry](https://docs.viam.com/registry/configure/#add-a-modular-resource-from-the-viam-registry) and select the `rdk:generic:mcvella:messaging:twilio-sms` model from the [`mcvella:messaging:twilio-sms` module](https://app.viam.com/module/rdk/mcvella:messaging:twilio-sms).
+To use this module, follow the instructions to [add a module from the Viam Registry](https://docs.viam.com/registry/configure/#add-a-modular-resource-from-the-viam-registry) and select the `rdk:generic:viam-soleng:messaging:twilio-sms` model from the [`viam-soleng:twilio-sms` module](https://app.viam.com/module/viam-soleng/twilio-sms).
 
 ## Configure your Twilio SMS service
 
@@ -22,7 +22,7 @@ To use this module, follow the instructions to [add a module from the Viam Regis
 
 Navigate to the **Config** tab of your machine's page in [the Viam app](https://app.viam.com/).
 Click on the plus icon and choose **Service**.
-Select the `generic` type, then select the `mcvella:messaging:twilio-sms` model.
+Select the `generic` type, then select the `viam-soleng:messaging:twilio-sms` model.
 Click **Add module**, then enter a name for your Twilio SMS service and click **Create**.
 
 On the new component panel, copy and paste the following attribute template into your generic's **Attributes** box:
@@ -47,7 +47,7 @@ On the new component panel, copy and paste the following attribute template into
 
 ### Attributes
 
-The following attributes are available for `rdk:generic:mcvella:messaging:twilio-sms`:
+The following attributes are available for `rdk:generic:viam-soleng:messaging:twilio-sms`:
 
 | Name | Type | Inclusion | Description |
 | ---- | ---- | --------- | ----------- |
