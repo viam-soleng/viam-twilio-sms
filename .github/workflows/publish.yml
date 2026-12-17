@@ -1,0 +1,46 @@
+name: Publish module
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag (e.g. v0.5.0)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Test
+        run: make test PYTHON=python3
+
+      - name: Build module.tar.gz
+        run: make module
+
+      # The registry wants a bare semantic version, so drop the tag's leading "v".
+      - name: Set version
+        id: version
+        env:
+          TAG: ${{ inputs.version || github.ref_name }}
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # One tarball serves every platform, because the module is plain Python.
+      # A prerelease uploads the version without updating the registry listing from meta.json.
+      - name: Upload to Viam Registry
+        # viamrobotics/upload-module@v1.2
+        uses: viamrobotics/upload-module@31b3909ba4d40f22a58c8479f3b4302538a5099b
+        with:
+          module-path: module.tar.gz
+          platform: any
+          version: ${{ steps.version.outputs.version }}
+          key-id: ${{ secrets.viam_key_id }}
+          key-value: ${{ secrets.viam_key_secret }}
+          do-update: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+          do-upload: true

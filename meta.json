@@ -9,5 +9,9 @@
       "model": "viam-soleng:messaging:twilio-sms"
     }
   ],
-  "entrypoint": "run.sh"
+  "entrypoint": "run.sh",
+  "build": {
+    "build": "make module.tar.gz",
+    "path": "module.tar.gz"
+  }
 }

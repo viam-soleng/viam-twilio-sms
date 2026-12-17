@@ -12,6 +12,11 @@ if [ -f .installed ]
     if [ $? -eq 0 ]
       then
         touch .installed
+      else
+        # Starting without the requirements only crash-loops on a missing import.
+        # viam-sdk needs Python 3.10 or newer.
+        echo "Installing requirements failed (python3 is $(python3 --version 2>&1)); viam-sdk needs Python 3.10 or newer." >&2
+        exit 1
     fi
 fi
 

@@ -29,6 +29,9 @@ from pathlib import Path
 from datetime import datetime
 from twilio.rest import Client
 
+# How far each log check window reaches back before the previous poll.
+LOG_CHECK_OVERLAP = timedelta(minutes=2)
+
 class twilioSMS(Generic, Reconfigurable):
 
     MODEL: ClassVar[Model] = Model(ModelFamily("viam-soleng", "messaging"), "twilio-sms")
@@ -58,7 +61,7 @@ class twilioSMS(Generic, Reconfigurable):
 
     # Validates JSON Configuration
     @classmethod
-    def validate(cls, config: ComponentConfig):
+    def validate(cls, config: ComponentConfig) -> Tuple[Sequence[str], Sequence[str]]:
         account_sid = config.attributes.fields["account_sid"].string_value
         if account_sid == "":
             raise Exception("An account_sid must be defined")
@@ -71,7 +74,8 @@ class twilioSMS(Generic, Reconfigurable):
             preset_messages = attributes.get("preset_messages")
             if preset_messages is None:
                 raise Exception("preset_messages must be defined when enforce_preset is set to true")
-        return
+        # No required or optional dependencies.
+        return [], []
 
     # Handles attribute reconfiguration
     def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
@@ -120,24 +124,38 @@ class twilioSMS(Generic, Reconfigurable):
             message_params = { 'limit': 100, 'page_size': 1000}
             current_time = datetime.now(pytz.utc)
             start_time = current_time - timedelta(hours=1)
+            # sid -> date_sent of each message already stored, so overlapping
+            # windows do not store a message twice.
+            stored: Dict[str, datetime] = {}
 
             while not stop_event.is_set():
                 try:
-                    message_params['date_sent_after'] = start_time
+                    # Each window starts LOG_CHECK_OVERLAP before the previous poll.
+                    # Twilio can fill in date_sent after a poll has already listed the
+                    # message without it, with a time before the next poll started;
+                    # the overlap lets a later poll still find it.
+                    window_start = start_time - LOG_CHECK_OVERLAP
+                    message_params['date_sent_after'] = window_start
                     start_time = datetime.now(pytz.utc)
                     messages = self.twilio_client.messages.list(**message_params)
                     for record in messages:
-                        sent =  ""
-                        if record.date_sent:
+                        # Twilio leaves date_sent empty until a message is sent, and on failed messages.
+                        # A message that is sent later is stored by a later poll.
+                        if not record.date_sent or record.sid in stored:
+                            continue
+                        try:
                             sent = record.date_sent.strftime("%d/%m/%Y %H:%M:%S")
-
-                        message = {'body': record.body, 'to': record.to, 'from': record.from_, 'sent': sent }
-
-                        format_time = datetime.strptime(message['sent'], '%d/%m/%Y %H:%M:%S')
-                        await self.app_client.data_client.tabular_data_capture_upload(tabular_data=[{"readings": message}], part_id=self.part_id, 
-                                                                                component_type="rdk:component:sensor", component_name=self.name,
-                                                                                method_name="Readings", tags=["sms_message"],
-                                                                                data_request_times=[(format_time, format_time)])
+                            message = {'body': record.body, 'to': record.to, 'from': record.from_, 'sent': sent }
+                            await self.app_client.data_client.tabular_data_capture_upload(tabular_data=[{"readings": message}], part_id=self.part_id,
+                                                                                    component_type="rdk:component:sensor", component_name=self.name,
+                                                                                    method_name="Readings", tags=["sms_message"],
+                                                                                    data_request_times=[(record.date_sent, record.date_sent)])
+                            stored[record.sid] = record.date_sent
+                        except Exception as e:
+                            # One failed upload must not drop the rest of the batch.
+                            self.logger.error(f'Error storing SMS message {record.sid}: {e}')
+                    # Forget messages that no later window can include.
+                    stored = {sid: sent for sid, sent in stored.items() if sent >= window_start}
                 except Exception as e:
                     self.logger.error(f'Error in log check loop: {e}')
                 await asyncio.sleep(2)
@@ -256,11 +274,19 @@ class twilioSMS(Generic, Reconfigurable):
                 
                 message = self.twilio_client.messages.create(**message_args)
 
+                # Name the event and camera so a send can be traced to its caller on a
+                # shared service. Phone numbers are left out as PII.
+                template_vars = command.get('template_vars') or {}
+                log_fields = (f"preset={command.get('preset')} event={template_vars.get('event_name')} "
+                              f"camera={template_vars.get('triggered_camera')} media={'media_url' in message_args} "
+                              f"sid={message.sid} twilio_status={message.status} body={message_args.get('body')!r}")
                 if message.error_message != None:
                     result['status'] = 'error'
                     result['error'] = message.error_message
+                    self.logger.error(f"SMS message failed: {log_fields} error={message.error_message}")
                 else:
                     result['status'] = 'sent'
+                    self.logger.info(f"SMS message sent: {log_fields}")
 
                 # clean up if media was sent
                 if 'deployment_sid' in media_asset:
@@ -314,7 +340,7 @@ class twilioSMS(Generic, Reconfigurable):
             query.append(bson.encode({"$match": match }))
             query.append(bson.encode({"$sort": { "time_received": -1 } }))
             query.append(bson.encode({ "$limit": number }))
-            tabular_data = await self.app_client.data_client.tabular_data_by_mql(organization_id=self.organization_id, mql_binary=query)
+            tabular_data = await self.app_client.data_client.tabular_data_by_mql(organization_id=self.organization_id, query=query)
             result['messages'] = []
             for tabular in tabular_data:
                 sent = ""
