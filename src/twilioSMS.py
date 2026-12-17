@@ -58,7 +58,7 @@ class twilioSMS(Generic, Reconfigurable):
 
     # Validates JSON Configuration
     @classmethod
-    def validate(cls, config: ComponentConfig):
+    def validate(cls, config: ComponentConfig) -> Tuple[Sequence[str], Sequence[str]]:
         account_sid = config.attributes.fields["account_sid"].string_value
         if account_sid == "":
             raise Exception("An account_sid must be defined")
@@ -71,7 +71,8 @@ class twilioSMS(Generic, Reconfigurable):
             preset_messages = attributes.get("preset_messages")
             if preset_messages is None:
                 raise Exception("preset_messages must be defined when enforce_preset is set to true")
-        return
+        # No required or optional dependencies.
+        return [], []
 
     # Handles attribute reconfiguration
     def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
