@@ -318,7 +318,7 @@ class twilioSMS(Generic, Reconfigurable):
             query.append(bson.encode({"$match": match }))
             query.append(bson.encode({"$sort": { "time_received": -1 } }))
             query.append(bson.encode({ "$limit": number }))
-            tabular_data = await self.app_client.data_client.tabular_data_by_mql(organization_id=self.organization_id, mql_binary=query)
+            tabular_data = await self.app_client.data_client.tabular_data_by_mql(organization_id=self.organization_id, query=query)
             result['messages'] = []
             for tabular in tabular_data:
                 sent = ""

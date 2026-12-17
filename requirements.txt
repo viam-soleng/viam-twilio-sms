@@ -1,4 +1,4 @@
-viam-sdk==0.41.1
+viam-sdk==0.86.1
 twilio==9.2.3
 pytz
 pymongo
