@@ -261,11 +261,19 @@ class twilioSMS(Generic, Reconfigurable):
                 
                 message = self.twilio_client.messages.create(**message_args)
 
+                # Name the event and camera so a send can be traced to its caller on a
+                # shared service. Phone numbers are left out as PII.
+                template_vars = command.get('template_vars') or {}
+                log_fields = (f"preset={command.get('preset')} event={template_vars.get('event_name')} "
+                              f"camera={template_vars.get('triggered_camera')} media={'media_url' in message_args} "
+                              f"sid={message.sid} twilio_status={message.status} body={message_args.get('body')!r}")
                 if message.error_message != None:
                     result['status'] = 'error'
                     result['error'] = message.error_message
+                    self.logger.error(f"SMS message failed: {log_fields} error={message.error_message}")
                 else:
                     result['status'] = 'sent'
+                    self.logger.info(f"SMS message sent: {log_fields}")
 
                 # clean up if media was sent
                 if 'deployment_sid' in media_asset:
