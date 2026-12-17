@@ -29,6 +29,9 @@ from pathlib import Path
 from datetime import datetime
 from twilio.rest import Client
 
+# How far each log check window reaches back before the previous poll.
+LOG_CHECK_OVERLAP = timedelta(minutes=2)
+
 class twilioSMS(Generic, Reconfigurable):
 
     MODEL: ClassVar[Model] = Model(ModelFamily("viam-soleng", "messaging"), "twilio-sms")
@@ -121,17 +124,24 @@ class twilioSMS(Generic, Reconfigurable):
             message_params = { 'limit': 100, 'page_size': 1000}
             current_time = datetime.now(pytz.utc)
             start_time = current_time - timedelta(hours=1)
+            # sid -> date_sent of each message already stored, so overlapping
+            # windows do not store a message twice.
+            stored: Dict[str, datetime] = {}
 
             while not stop_event.is_set():
                 try:
-                    message_params['date_sent_after'] = start_time
+                    # Each window starts LOG_CHECK_OVERLAP before the previous poll.
+                    # Twilio can fill in date_sent after a poll has already listed the
+                    # message without it, with a time before the next poll started;
+                    # the overlap lets a later poll still find it.
+                    window_start = start_time - LOG_CHECK_OVERLAP
+                    message_params['date_sent_after'] = window_start
                     start_time = datetime.now(pytz.utc)
                     messages = self.twilio_client.messages.list(**message_params)
                     for record in messages:
-                        # Twilio leaves date_sent empty until a message is sent, and on
-                        # failed messages. An unsent message is stored by a later poll
-                        # once its date_sent falls in that poll's window.
-                        if not record.date_sent:
+                        # Twilio leaves date_sent empty until a message is sent, and on failed messages.
+                        # A message that is sent later is stored by a later poll.
+                        if not record.date_sent or record.sid in stored:
                             continue
                         try:
                             sent = record.date_sent.strftime("%d/%m/%Y %H:%M:%S")
@@ -140,9 +150,12 @@ class twilioSMS(Generic, Reconfigurable):
                                                                                     component_type="rdk:component:sensor", component_name=self.name,
                                                                                     method_name="Readings", tags=["sms_message"],
                                                                                     data_request_times=[(record.date_sent, record.date_sent)])
+                            stored[record.sid] = record.date_sent
                         except Exception as e:
                             # One failed upload must not drop the rest of the batch.
                             self.logger.error(f'Error storing SMS message {record.sid}: {e}')
+                    # Forget messages that no later window can include.
+                    stored = {sid: sent for sid, sent in stored.items() if sent >= window_start}
                 except Exception as e:
                     self.logger.error(f'Error in log check loop: {e}')
                 await asyncio.sleep(2)
